@@ -1,0 +1,52 @@
+# Example project configuration for Wellsey Orchestrator Harness.
+# Copy to `.orchestrator.toml` in your target repository root (or run `orchestrator --init-config`).
+
+[project]
+# Display name in TUI header and agent prompts (defaults to repo directory name)
+name = "my-project"
+
+# Default verification command run by workers, reviewers, and F7 quick verify
+test_cmd = "pytest"
+
+# Repo-relative docs agents should read before planning or reviewing
+context_files = ["AGENTS.md", "ARCHITECTURE.md", "README.md"]
+
+# Optional read-only reference directories passed via `--add-dir` and audited for accidental edits
+# reference_dirs = ["../shared-specs"]
+
+# Where SQLite state.db, OMP sessions, and run logs live (default: ".orchestrator")
+# state_dir = ".orchestrator"
+
+# Extra repo-relative path prefixes ignored by the out-of-slice change auditor
+# ignored_paths = ["generated/", "tmp/"]
+
+# Custom project engineering rules injected into orchestrator, worker, and blind reviewer prompts
+rules = [
+  "Write or update unit tests for every behavioral change.",
+  "Keep diffs minimal and avoid unrelated refactoring.",
+]
+
+[git]
+# Optional commit identity overrides for Safe Slice Commits (leave blank to use git config)
+user_name = ""
+user_email = ""
+
+[usage]
+poll_seconds = 60.0
+google_ai_warn_fraction = 0.20
+google_ai_guard_fraction = 0.10
+openrouter_warn_usd = 2.00
+openrouter_guard_usd = 0.50
+
+[policy]
+# Optional mechanical regex checks scanned against added diff lines during blind review.
+# Violations automatically downgrade a false PASS verdict to CHANGES_REQUESTED.
+[[policy.forbidden_patterns]]
+pattern = "\\bbreakpoint\\s*\\("
+reason = "Leftover Python debugger breakpoint()"
+path_prefix = "src/"
+
+[[policy.forbidden_patterns]]
+pattern = "\\bconsole\\.log\\s*\\("
+reason = "Leftover console.log() debug statement"
+path_prefix = "src/"

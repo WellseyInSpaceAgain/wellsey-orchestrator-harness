@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wellsey-orchestrator-harness"
+version = "0.1.0"
+description = "Dual-engine coding orchestration harness (Antigravity + OMP) with zero-context blind code review TUI"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "prompt_toolkit>=3.0.40",
+    "psutil>=5.9.0",
+]
+
+[project.scripts]
+orchestrator = "orchestrator.__main__:main"
+orchctl = "orchestrator.ctl:main"
+
+[tool.setuptools.packages.find]
+include = ["orchestrator*"]
