@@ -291,7 +291,8 @@ def orchestrator_system_prompt(ctl_url: str, engine: str, cfg: HarnessConfig) ->
         f'  "{py}" -m orchestrator.ctl task-create --title "..." --desc "..." '
         '--criteria "..." --files "src/a.py,tests/test_a.py" --suggest omp --reason "..." '
         f'--verify "{cfg.test_cmd}"\n'
-        f'  "{py}" -m orchestrator.ctl task-show <id>\n\n'
+        f'  "{py}" -m orchestrator.ctl task-show <id>\n'
+        f'  "{py}" -m orchestrator.ctl task-status <id> ready|ready_for_review|review_passed|needs_fix|done|failed|cancelled\n\n'
         "Always check `locks` before proposing overlapping `owned_files`. Keep answers concise and actionable.\n"
     )
 

@@ -23,6 +23,18 @@ TASK_STATUSES = (
     "cancelled",
 )
 
+# Statuses that may be assigned manually from the TUI or `orchctl task-status`
+# (excludes live execution states `working` and `reviewing` to avoid phantom file locks)
+MANUAL_TASK_STATUSES = (
+    "ready",
+    "ready_for_review",
+    "review_passed",
+    "needs_fix",
+    "done",
+    "failed",
+    "cancelled",
+)
+
 
 def utc_now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")

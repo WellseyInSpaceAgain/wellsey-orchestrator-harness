@@ -66,6 +66,7 @@ When the TUI starts, it binds a threaded `http.server` on `127.0.0.1:0` (ephemer
 | `/api/tasks/<id>` | `GET` | Inspect full task record including audit & blind review verdict |
 | `/api/locks` | `GET` | List `owned_files` held by currently `working` / `reviewing` tasks |
 | `/api/tasks` | `POST` | Queue a new task in `ready` state (returns any `lock_warnings`) |
+| `/api/tasks/<id>/status` | `POST` | Change a task's status (`ready`, `ready_for_review`, `review_passed`, `needs_fix`, `done`, `failed`, `cancelled`) |
 | `/api/verify` | `POST` | Run a verification/test command inside the target repo |
 
 ## High-Throughput TUI Rendering & Cancellation

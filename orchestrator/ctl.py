@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 from orchestrator.config import HarnessConfig, load_config
 from orchestrator.locks import ACTIVE_LOCK_STATUSES, find_lock_conflicts
+from orchestrator.store import MANUAL_TASK_STATUSES
 from orchestrator.verify import run_verify_cmd
 
 
@@ -32,6 +33,7 @@ class ControlBridge:
         session_id_getter: Callable[[], str],
         config: HarnessConfig | None = None,
         on_tasks_changed: Callable[[], None] | None = None,
+        is_task_running: Callable[[int], bool] | None = None,
         port: int = 0,
     ):
         self.store = store
@@ -39,6 +41,7 @@ class ControlBridge:
         self.config = config or load_config()
         self._get_session_id = session_id_getter
         self._on_tasks_changed = on_tasks_changed
+        self._is_task_running = is_task_running
         self._server: _ThreadedHTTP | None = None
         self._thread: threading.Thread | None = None
         self.port = port
@@ -158,6 +161,53 @@ class ControlBridge:
                     self._send(200, {"ok": True, "task": task, "lock_warnings": conflicts})
                     return
 
+                if path.startswith("/api/tasks/") and path.endswith("/status"):
+                    parts = path.strip("/").split("/")
+                    if len(parts) != 4:
+                        self._send(400, {"ok": False, "error": "Invalid task status path"})
+                        return
+                    try:
+                        tid = int(parts[2])
+                    except ValueError:
+                        self._send(400, {"ok": False, "error": "Invalid task id"})
+                        return
+                    existing_task = bridge.store.get_task(tid)
+                    if not existing_task:
+                        self._send(404, {"ok": False, "error": "Task not found"})
+                        return
+                    if bridge._is_task_running and bridge._is_task_running(tid):
+                        self._send(
+                            409,
+                            {"ok": False, "error": f"Task #{tid} is currently running; kill it first."},
+                        )
+                        return
+                    new_status = str(data.get("status") or "").strip().lower()
+                    if new_status not in MANUAL_TASK_STATUSES:
+                        self._send(
+                            400,
+                            {
+                                "ok": False,
+                                "error": (
+                                    f"Invalid status {new_status!r}; allowed: "
+                                    + ", ".join(MANUAL_TASK_STATUSES)
+                                ),
+                            },
+                        )
+                        return
+                    updates: dict[str, Any] = {"status": new_status}
+                    if "error" in data:
+                        updates["last_error"] = str(data.get("error") or "")
+                    elif new_status in ("ready", "ready_for_review", "review_passed", "done"):
+                        updates["last_error"] = ""
+                    updated = bridge.store.update_task(tid, **updates)
+                    if bridge._on_tasks_changed:
+                        try:
+                            bridge._on_tasks_changed()
+                        except Exception:
+                            pass
+                    self._send(200, {"ok": True, "task": updated})
+                    return
+
                 if path == "/api/verify":
                     cmd = str(data.get("cmd") or data.get("targets") or "")
                     res = run_verify_cmd(
@@ -220,6 +270,11 @@ def main(argv: list[str] | None = None) -> int:
     p_show = sub.add_parser("task-show", help="Show full task details and blind review verdict")
     p_show.add_argument("task_id", type=int)
 
+    p_status = sub.add_parser("task-status", help="Change a task's status")
+    p_status.add_argument("task_id", type=int)
+    p_status.add_argument("status", choices=list(MANUAL_TASK_STATUSES))
+    p_status.add_argument("--error", default=None, help="Optional error note to record on the task")
+
     p_create = sub.add_parser("task-create", help="Queue a new task in READY state")
     p_create.add_argument("--title", required=True)
     p_create.add_argument("--desc", required=True)
@@ -242,6 +297,11 @@ def main(argv: list[str] | None = None) -> int:
         res = _request("GET", "/api/locks")
     elif args.cmd == "task-show":
         res = _request("GET", f"/api/tasks/{args.task_id}")
+    elif args.cmd == "task-status":
+        body: dict[str, Any] = {"status": args.status}
+        if args.error is not None:
+            body["error"] = args.error
+        res = _request("POST", f"/api/tasks/{args.task_id}/status", body)
     elif args.cmd == "task-create":
         files = [f.strip() for f in args.files.split(",") if f.strip()]
         res = _request(

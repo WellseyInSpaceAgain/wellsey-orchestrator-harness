@@ -4,6 +4,7 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 import urllib.request
 
 from orchestrator.adapters.agy import AgyAdapter, parse_agy_stream_line
@@ -463,6 +464,31 @@ class AdapterAndPipelineTests(unittest.TestCase):
             self.assertEqual(body["task"]["status"], "ready")
             self.assertEqual(body["task"]["worker_runner"], "omp")
             self.assertEqual(body["task"]["reviewer_runner"], "agy")
+            tid = body["task"]["id"]
+
+            # Update task status via ControlBridge API
+            st_req = urllib.request.Request(
+                f"{url}/api/tasks/{tid}/status",
+                data=json.dumps({"status": "done"}).encode("utf-8"),
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(st_req, timeout=5) as resp:
+                st_body = json.loads(resp.read().decode("utf-8"))
+            self.assertTrue(st_body["ok"])
+            self.assertEqual(st_body["task"]["status"], "done")
+
+            # Reject invalid/live status via ControlBridge API
+            bad_req = urllib.request.Request(
+                f"{url}/api/tasks/{tid}/status",
+                data=json.dumps({"status": "working"}).encode("utf-8"),
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(bad_req, timeout=5)
+            self.assertEqual(ctx.exception.code, 400)
+            ctx.exception.close()
 
             cond = Conductor(store=store, session_id=sess["id"], ctl_url=url)
             handoff = cond.switch_engine("omp", new_model="", new_effort="medium")

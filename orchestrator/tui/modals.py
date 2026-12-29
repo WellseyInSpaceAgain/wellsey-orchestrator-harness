@@ -212,3 +212,74 @@ def format_blind_verdict(task: dict[str, Any]) -> str:
         lines.append("\nRaw Excerpt:\n" + rev["raw_excerpt"])
 
     return "\n".join(lines)
+
+
+def format_task_detail(task: dict[str, Any]) -> str:
+    """Format the full, untruncated details of a task for the Inspector `5:task` tab."""
+    w_meta = task["worker_runner"]
+    if task.get("worker_model"):
+        w_meta += f" ({task['worker_model']})"
+    if task.get("worker_effort"):
+        w_meta += f" [effort={task['worker_effort']}]"
+
+    r_meta = task["reviewer_runner"]
+    if task.get("reviewer_model"):
+        r_meta += f" ({task['reviewer_model']})"
+    if task.get("reviewer_effort"):
+        r_meta += f" [effort={task['reviewer_effort']}]"
+
+    lines: list[str] = [
+        f"Task #{task['id']} [{task['status'].upper()}]  (Cycle {task.get('cycle', 1)})",
+        f"Title    : {task['title']}",
+        f"Worker   : {w_meta}",
+        f"Reviewer : {r_meta}",
+        f"Suggest  : {task.get('suggested_runner', '?')}"
+        + (f" — {task['suggestion_reason']}" if task.get("suggestion_reason") else ""),
+    ]
+    if task.get("commit_sha"):
+        lines.append(f"Commit   : {task['commit_sha']}")
+    if task.get("created_at") or task.get("updated_at"):
+        lines.append(
+            f"Updated  : {task.get('updated_at', '')}  (created {task.get('created_at', '')})"
+        )
+
+    lines.append("─" * 72)
+
+    lines.append("Specification:")
+    lines.append(task.get("description") or "(none)")
+
+    lines.append("\nAcceptance Criteria:")
+    lines.append(task.get("acceptance_criteria") or "(not specified)")
+
+    files = task.get("owned_files") or []
+    lines.append(f"\nOwned Files ({len(files)}):")
+    if files:
+        for f in files:
+            lines.append(f"  - {f}")
+    else:
+        lines.append("  (unspecified)")
+
+    lines.append("\nVerification Command:")
+    lines.append(f"  {task.get('verify_cmd') or '(project default)'}")
+
+    if task.get("worker_duration_s") or task.get("reviewer_duration_s"):
+        wt = task.get("worker_tokens") or {}
+        rt = task.get("reviewer_tokens") or {}
+        wt_tot = wt.get("total_tokens") or wt.get("totalTokens") or "-"
+        rt_tot = rt.get("total_tokens") or rt.get("totalTokens") or "-"
+        lines.append("\nExecution Telemetry:")
+        lines.append(
+            f"  Worker: {task.get('worker_duration_s', 0.0):.1f}s (tokens={wt_tot})  |  "
+            f"Reviewer: {task.get('reviewer_duration_s', 0.0):.1f}s (tokens={rt_tot})"
+        )
+
+    rev = task.get("last_review") or {}
+    if rev.get("verdict"):
+        lines.append(
+            f"\nLatest Blind Review: {rev['verdict']} — {rev.get('summary') or '(no summary)'}"
+        )
+
+    if task.get("last_error"):
+        lines.append(f"\nLast Error:\n{task['last_error']}")
+
+    return "\n".join(lines)

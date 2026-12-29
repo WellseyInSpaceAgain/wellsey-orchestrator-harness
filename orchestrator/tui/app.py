@@ -32,9 +32,9 @@ from orchestrator.conductor import Conductor
 from orchestrator.config import HarnessConfig, load_config
 from orchestrator.ctl import ControlBridge
 from orchestrator.pipeline import TaskPipeline
-from orchestrator.store import Store, opposite_runner
+from orchestrator.store import MANUAL_TASK_STATUSES, Store, opposite_runner
 from orchestrator.tui.header import render_header_fragments, render_usage_plain
-from orchestrator.tui.modals import format_blind_verdict
+from orchestrator.tui.modals import format_blind_verdict, format_task_detail
 from orchestrator.usage.openrouter_bridge import UsageHub
 from orchestrator.verify import capture_git_state, run_verify_cmd, slice_commit
 
@@ -91,7 +91,7 @@ class OrchestratorTUI:
 
         self._git_state: dict[str, Any] = capture_git_state(self.config.repo_root)
         self._selected_idx: int = 0
-        self._inspector_tab: str = "stream"  # stream | diff | verdict | verify
+        self._inspector_tab: str = "stream"  # stream | diff | verdict | verify | task
         self._verify_output: str = (
             f"(Press F7 to run verification: {self.config.test_cmd})"
         )
@@ -102,9 +102,10 @@ class OrchestratorTUI:
         )
         self._toast_at: float = time.monotonic()
 
-        # Overlay modal state: None | "usage" | "switch" | "new_task" | "commit" | "confirm_quota"
+        # Overlay modal state: None | "usage" | "switch" | "new_task" | "commit" | "status" | "confirm_quota"
         self._modal: str | None = None
         self._pending_quota_task_id: int | None = None
+        self._status_choice_idx: int = 0
         self._modal_scroll_buf = Buffer(read_only=True)
 
         # Form inputs for modals
@@ -129,6 +130,7 @@ class OrchestratorTUI:
             session_id_getter=lambda: self.session_id,
             config=self.config,
             on_tasks_changed=self._invalidate,
+            is_task_running=lambda tid: self.pipeline.is_running(tid),
         )
         self.ctl_url = self.bridge.start()
 
@@ -276,6 +278,8 @@ class OrchestratorTUI:
             self._set_readonly_text(self._inspector_buf, diff, keep_end=False)
         elif self._inspector_tab == "verdict":
             self._set_readonly_text(self._inspector_buf, format_blind_verdict(task), keep_end=False)
+        elif self._inspector_tab == "task":
+            self._set_readonly_text(self._inspector_buf, format_task_detail(task), keep_end=False)
         else:
             lines = [
                 f"Task #{task['id']} [{task['status'].upper()}] {task['title']}",
@@ -590,6 +594,60 @@ class OrchestratorTUI:
             f"Queued Task #{t['id']} in READY (W:{t['worker_runner']} R:{t['reviewer_runner']})."
         )
 
+    def _open_status_modal(self) -> None:
+        task = self._selected_task()
+        if not task:
+            self._set_toast("No task selected.")
+            return
+        if self.pipeline.is_running(task["id"]):
+            self._set_toast(f"Task #{task['id']} is actively running — press [k] to kill it first.")
+            return
+        cur = task.get("status", "ready")
+        self._status_choice_idx = (
+            MANUAL_TASK_STATUSES.index(cur) if cur in MANUAL_TASK_STATUSES else 0
+        )
+        self._modal = "status"
+        self._invalidate()
+
+    def _do_set_task_status(self, new_status: str | None = None) -> None:
+        task = self._selected_task()
+        if not task:
+            self._close_modal()
+            return
+        if self.pipeline.is_running(task["id"]):
+            self._close_modal()
+            self._set_toast(f"Task #{task['id']} is actively running — press [k] to kill it first.")
+            return
+        target = new_status or MANUAL_TASK_STATUSES[self._status_choice_idx]
+        if target not in MANUAL_TASK_STATUSES:
+            self._close_modal()
+            return
+        old = task["status"]
+        updates: dict[str, Any] = {"status": target}
+        if target in ("ready", "ready_for_review", "review_passed", "done"):
+            updates["last_error"] = ""
+        self.store.update_task(task["id"], **updates)
+        self._close_modal()
+        self._set_toast(f"Task #{task['id']} status: {old} -> {target}")
+
+    def _render_status_modal(self) -> list[tuple[str, str]]:
+        task = self._selected_task()
+        if not task:
+            return [("class:dim", "No task selected.")]
+        out: list[tuple[str, str]] = [
+            ("class:hdr.label", f"Task #{task['id']}: "),
+            ("", f"{task['title'][:52]}\n"),
+            ("class:dim", f"Current status: {task['status'].upper()}\n\n"),
+        ]
+        for idx, st in enumerate(MANUAL_TASK_STATUSES):
+            sel = idx == self._status_choice_idx
+            pref = "▸ " if sel else "  "
+            style = "class:task.sel" if sel else ""
+            cur_tag = " (current)" if st == task["status"] else ""
+            out.append((style, f"{pref}[{idx + 1}] {st.upper():<17}{cur_tag}\n"))
+        out.append(("class:dim", "\n [Up/Down] Select   [Enter / 1-7] Apply   [Esc] Cancel "))
+        return out
+
     def _close_modal(self) -> None:
         self._modal = None
         self._pending_quota_task_id = None
@@ -661,7 +719,7 @@ class OrchestratorTUI:
             [
                 Frame(
                     self._tasks_win,
-                    title="Task Board ([w]Worker [v]Reviewer [Enter]Run [k]Kill [a]AutoStg2)",
+                    title="Task Board ([w]Worker [v]Reviewer [s]Status [Enter]Run [k]Kill [a]AutoStg2)",
                     height=D(weight=45),
                 ),
                 Frame(
@@ -670,7 +728,13 @@ class OrchestratorTUI:
                         "Inspector: "
                         + " ".join(
                             f"[{i}:{lbl.upper()}]" if self._inspector_tab == lbl else f" {i}:{lbl} "
-                            for i, lbl in [(1, "stream"), (2, "diff"), (3, "verdict"), (4, "verify")]
+                            for i, lbl in [
+                                (1, "stream"),
+                                (2, "diff"),
+                                (3, "verdict"),
+                                (4, "verify"),
+                                (5, "task"),
+                            ]
                         )
                     ),
                     height=D(weight=55),
@@ -820,6 +884,19 @@ class OrchestratorTUI:
             filter=_in_modal("confirm_quota"),
         )
 
+        status_modal = ConditionalContainer(
+            Frame(
+                Window(
+                    content=FormattedTextControl(text=self._render_status_modal),
+                ),
+                title="Change Task Status",
+                style="class:modal.bg",
+                width=D(min=56, preferred=68),
+                height=14,
+            ),
+            filter=_in_modal("status"),
+        )
+
         root = FloatContainer(
             content=body,
             floats=[
@@ -827,6 +904,7 @@ class OrchestratorTUI:
                 Float(content=new_task_modal),
                 Float(content=commit_modal),
                 Float(content=switch_modal),
+                Float(content=status_modal),
                 Float(content=quota_modal),
             ],
         )
@@ -896,6 +974,29 @@ class OrchestratorTUI:
         def _confirm_quota_yes(event) -> None:
             self._close_modal()
             self._launch_selected_task(ignore_quota_guard=True)
+
+        @kb.add("up", filter=_in_modal("status"))
+        def _status_up(event) -> None:
+            self._status_choice_idx = (self._status_choice_idx - 1) % len(MANUAL_TASK_STATUSES)
+            self._invalidate()
+
+        @kb.add("down", filter=_in_modal("status"))
+        def _status_down(event) -> None:
+            self._status_choice_idx = (self._status_choice_idx + 1) % len(MANUAL_TASK_STATUSES)
+            self._invalidate()
+
+        @kb.add("enter", filter=_in_modal("status"))
+        def _status_enter(event) -> None:
+            self._do_set_task_status()
+
+        for _idx, _st in enumerate(MANUAL_TASK_STATUSES, 1):
+            def _make_status_shortcut(target_status: str):
+                def _pick(event) -> None:
+                    self._do_set_task_status(target_status)
+
+                return _pick
+
+            kb.add(str(_idx), filter=_in_modal("status"))(_make_status_shortcut(_st))
 
         @kb.add("f2", filter=Condition(_no_modal))
         def _f2_new_task(event) -> None:
@@ -991,6 +1092,10 @@ class OrchestratorTUI:
         def _task_v(event) -> None:
             self._toggle_reviewer_runner()
 
+        @kb.add("s", filter=tasks_cond)
+        def _task_s(event) -> None:
+            self._open_status_modal()
+
         @kb.add("a", filter=tasks_cond)
         def _task_a(event) -> None:
             self._toggle_auto_review()
@@ -1049,6 +1154,12 @@ class OrchestratorTUI:
         @kb.add("4", filter=non_input_cond)
         def _tab_verify(event) -> None:
             self._inspector_tab = "verify"
+            self._invalidate()
+
+        @kb.add("5", filter=non_input_cond)
+        @kb.add("t", filter=non_input_cond)
+        def _tab_task(event) -> None:
+            self._inspector_tab = "task"
             self._invalidate()
 
         self._refresh_buffers()

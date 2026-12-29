@@ -145,11 +145,18 @@ class UsageParsingTests(unittest.TestCase):
         sess = store.create_session("agy", auto_review=True)
         store.create_task(
             sess["id"],
-            "Sample task",
-            "Verify TUI renders",
-            owned_files=["orchestrator/config.py"],
+            "A very long sample task title that would be truncated in the task board card",
+            "Full multi-line specification describing every implementation detail cleanly.",
+            acceptance_criteria="All edge cases covered and unit tests pass.",
+            owned_files=[
+                "orchestrator/config.py",
+                "orchestrator/tui/app.py",
+                "orchestrator/tui/modals.py",
+                "tests/test_orchestrator_usage.py",
+            ],
+            verify_cmd="python -m unittest tests.test_orchestrator_usage",
             suggested_runner="omp",
-            suggestion_reason="Focused config tweak",
+            suggestion_reason="Focused TUI enhancement with clear test coverage",
         )
         hub = UsageHub(store=store)
         tui = OrchestratorTUI(
@@ -164,6 +171,33 @@ class UsageParsingTests(unittest.TestCase):
             self.assertTrue(len(tui._render_header()) > 0)
             self.assertTrue(len(tui._render_task_list()) > 0)
             self.assertTrue(len(tui._render_status_bar()) > 0)
+
+            # Verify Inspector tab 5 ("task") renders full untruncated task details
+            tui._inspector_tab = "task"
+            tui._refresh_buffers()
+            detail = tui._inspector_buf.text
+            self.assertIn(
+                "A very long sample task title that would be truncated in the task board card",
+                detail,
+            )
+            self.assertIn("Full multi-line specification", detail)
+            self.assertIn("All edge cases covered and unit tests pass.", detail)
+            self.assertIn("tests/test_orchestrator_usage.py", detail)
+            self.assertIn("python -m unittest tests.test_orchestrator_usage", detail)
+            self.assertIn("Focused TUI enhancement with clear test coverage", detail)
+
+            # Verify Change Task Status modal flow
+            t0 = store.list_tasks(sess["id"])[0]
+            store.update_task(t0["id"], status="done", last_error="old err")
+            tui._open_status_modal()
+            self.assertEqual(tui._modal, "status")
+            modal_flat = "".join(txt for _, txt in tui._render_status_modal())
+            self.assertIn("Current status: DONE", modal_flat)
+            tui._do_set_task_status("ready")
+            self.assertIsNone(tui._modal)
+            t0_after = store.get_task(t0["id"])
+            self.assertEqual(t0_after["status"], "ready")
+            self.assertEqual(t0_after["last_error"], "")
 
             for i in range(10):
                 store.create_task(

@@ -116,6 +116,7 @@ orchestrator --usage-only
 | `Enter` / `r` | Task Board | Launch Stage 1 Worker (or Stage 2 Blind Review if `ready_for_review`) |
 | `w` | Task Board | Toggle Stage 1 Worker engine (`agy` <-> `omp`) |
 | `v` | Task Board | Toggle Stage 2 Blind Reviewer engine (`agy` <-> `omp`) |
+| `s` | Task Board | Change selected task status (`ready`, `ready_for_review`, `review_passed`, `needs_fix`, `done`, `failed`, `cancelled`) |
 | `a` | Task Board | Toggle Stage 2 auto-start (`ON` / `OFF`) |
 | `k` | Task Board | Kill active worker/reviewer process tree (or reset orphaned task) |
 | `n` | Task Board | Create new task |
@@ -124,6 +125,7 @@ orchestrator --usage-only
 | `2` / `d` | Non-input | Inspector tab: Captured Git Diff |
 | `3` / `b` | Non-input | Inspector tab: Blind Review Verdict & Audit |
 | `4` | Non-input | Inspector tab: Verification Output |
+| `5` / `t` | Non-input | Inspector tab: Full Task Details (untruncated spec, criteria, files) |
 
 ## Control CLI (`orchctl`)
 
@@ -134,6 +136,7 @@ orchctl usage
 orchctl tasks
 orchctl locks
 orchctl task-show <task_id>
+orchctl task-status <task_id> <status>
 orchctl task-create --title "..." --desc "..." --criteria "..." \
   --files "src/a.py,tests/test_a.py" --suggest omp --reason "..." --verify "pytest tests/test_a.py"
 orchctl verify --cmd "pytest"
