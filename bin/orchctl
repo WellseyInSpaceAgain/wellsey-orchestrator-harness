@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve harness root directory even when invoked through a symlink (e.g. ~/.local/bin/orchctl)
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+    DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
+    SOURCE="$(readlink "$SOURCE")"
+    [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
+HARNESS_DIR="$(cd -P "$SCRIPT_DIR/.." >/dev/null 2>&1 && pwd)"
+
+VENV_DIR="$HARNESS_DIR/.venv"
+TARGET_BIN="$VENV_DIR/bin/orchctl"
+
+if [ ! -x "$TARGET_BIN" ]; then
+    echo "Bootstrapping orchestrator virtual environment in $VENV_DIR..." >&2
+    python3 -m venv "$VENV_DIR" >&2
+    "$VENV_DIR/bin/pip" install -q -e "$HARNESS_DIR" >&2
+fi
+
+exec "$TARGET_BIN" "$@"

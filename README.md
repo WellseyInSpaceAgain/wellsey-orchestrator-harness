@@ -29,10 +29,25 @@ A dual-engine coding orchestration harness and full-screen TUI built around **An
 
 ## Installation
 
+### Recommended (Global Launcher on `PATH`)
+
+Run `./install.sh` once to bootstrap `.venv` and symlink `orchestrator` and `orchctl` into `~/.local/bin`:
+
 ```bash
 git clone https://github.com/WellseyInSpaceAgain/wellsey-orchestrator-harness.git
 cd wellsey-orchestrator-harness
+./install.sh
+```
 
+After that, you never need to activate the virtual environment—just run `orchestrator` directly from any git repository!
+
+- To install to a custom directory: `./install.sh --dir /usr/local/bin`
+- To remove the symlinks later: `./install.sh --uninstall`
+- Or invoke the self-bootstrapping wrapper directly without installing: `/path/to/wellsey-orchestrator-harness/bin/orchestrator`
+
+### Manual Virtual Environment Setup
+
+```bash
 python3 -m venv .venv
 source .venv/bin/activate   # On Windows: .venv\Scripts\activate
 pip install -e .
